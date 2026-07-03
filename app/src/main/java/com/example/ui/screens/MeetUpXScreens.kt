@@ -10,6 +10,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -186,6 +188,7 @@ fun QRCodeTicket(reference: String, modifier: Modifier = Modifier, color: Color 
 @Composable
 fun MeetUpXApp(viewModel: MeetUpXViewModel) {
     val currentScreen by viewModel.currentScreen.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsState()
     val activeTab by viewModel.activeTab.collectAsState()
     val popup by viewModel.popupMessage.collectAsState()
 
@@ -205,7 +208,7 @@ fun MeetUpXApp(viewModel: MeetUpXViewModel) {
             when (screen) {
                 "splash" -> SplashScreen(
                     onNavigateNext = {
-                        viewModel.navigateTo("welcome")
+                        viewModel.navigateTo(if (currentUser != null) "main" else "welcome")
                     }
                 )
                 "welcome" -> WelcomeScreen(
@@ -517,6 +520,7 @@ fun LoginScreen(viewModel: MeetUpXViewModel, onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp)
         ) {
             // Header Bar
@@ -597,13 +601,14 @@ fun LoginScreen(viewModel: MeetUpXViewModel, onBack: () -> Unit) {
 
             Button(
                 onClick = {
-                    if (email.isEmpty() || password.isEmpty()) {
+                    val cleanEmail = email.trim()
+                    if (cleanEmail.isEmpty() || password.isEmpty()) {
                         errorMsg = "Please fill in all fields."
                         return@Button
                     }
                     isLoading = true
                     viewModel.login(
-                        email = email,
+                        email = cleanEmail,
                         password = password,
                         onSuccess = { 
                             errorMsg = null
@@ -663,6 +668,7 @@ fun RegisterScreen(viewModel: MeetUpXViewModel, onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp)
         ) {
             // Header Bar
@@ -775,7 +781,10 @@ fun RegisterScreen(viewModel: MeetUpXViewModel, onBack: () -> Unit) {
 
             Button(
                 onClick = {
-                    if (name.isEmpty() || email.isEmpty() || university.isEmpty() || password.isEmpty()) {
+                    val cleanName = name.trim()
+                    val cleanEmail = email.trim()
+                    val cleanUniversity = university.trim()
+                    if (cleanName.isEmpty() || cleanEmail.isEmpty() || cleanUniversity.isEmpty() || password.isEmpty()) {
                         errorMsg = "Please fill in all fields."
                         return@Button
                     }
@@ -785,9 +794,9 @@ fun RegisterScreen(viewModel: MeetUpXViewModel, onBack: () -> Unit) {
                     }
                     isLoading = true
                     viewModel.register(
-                        name = name,
-                        email = email,
-                        university = university,
+                        name = cleanName,
+                        email = cleanEmail,
+                        university = cleanUniversity,
                         password = password,
                         onSuccess = { 
                             errorMsg = null
@@ -3672,4 +3681,3 @@ fun ProfileMenuItem(
         )
     }
 }
-

@@ -139,9 +139,13 @@ class MeetUpXRepository(private val db: MeetUpXDatabase) {
                 profilePictureUrl = ""
             )
 
-            val usersRef = firebaseDb?.getReference("users")
-                ?: error("Firebase Realtime Database is not available.")
-            usersRef.child(user.uid).setValue(profile).awaitTask()
+            runCatching {
+                firebaseDb
+                    ?.getReference("users")
+                    ?.child(user.uid)
+                    ?.setValue(profile)
+                    ?.awaitTask()
+            }
 
             userProfileDao.saveProfile(profile)
             _currentUserFlow.value = profile

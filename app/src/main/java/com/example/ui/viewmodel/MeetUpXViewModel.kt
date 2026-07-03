@@ -149,11 +149,12 @@ class MeetUpXViewModel(application: Application) : AndroidViewModel(application)
     // AUTH ACTIONS
     fun login(email: String, password: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
         viewModelScope.launch {
-            if (email.isEmpty() || password.isEmpty()) {
+            val cleanEmail = email.trim()
+            if (cleanEmail.isEmpty() || password.isEmpty()) {
                 onError("Please enter your email and password.")
                 return@launch
             }
-            val result = repository.signIn(email, password)
+            val result = repository.signIn(cleanEmail, password)
             if (result.isSuccess) {
                 onSuccess()
                 navigateTo("main")
@@ -166,7 +167,10 @@ class MeetUpXViewModel(application: Application) : AndroidViewModel(application)
 
     fun register(name: String, email: String, university: String, password: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
         viewModelScope.launch {
-            if (name.isEmpty() || email.isEmpty() || university.isEmpty() || password.isEmpty()) {
+            val cleanName = name.trim()
+            val cleanEmail = email.trim()
+            val cleanUniversity = university.trim()
+            if (cleanName.isEmpty() || cleanEmail.isEmpty() || cleanUniversity.isEmpty() || password.isEmpty()) {
                 onError("Please fill in all fields.")
                 return@launch
             }
@@ -174,7 +178,7 @@ class MeetUpXViewModel(application: Application) : AndroidViewModel(application)
                 onError("Password must be at least 6 characters.")
                 return@launch
             }
-            val result = repository.register(name, email, university, password)
+            val result = repository.register(cleanName, cleanEmail, cleanUniversity, password)
             if (result.isSuccess) {
                 onSuccess()
                 navigateTo("main")
