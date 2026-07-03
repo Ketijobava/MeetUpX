@@ -35,7 +35,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -565,7 +567,8 @@ fun LoginScreen(viewModel: MeetUpXViewModel, onBack: () -> Unit) {
             AuthTextField(
                 value = email,
                 onValueChange = { email = it },
-                placeholderText = "Enter your email"
+                placeholderText = "Enter your email",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -582,7 +585,8 @@ fun LoginScreen(viewModel: MeetUpXViewModel, onBack: () -> Unit) {
                 value = password,
                 onValueChange = { password = it },
                 placeholderText = "Enter your password",
-                visualTransformation = PasswordVisualTransformation()
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
             )
 
             errorMsg?.let {
@@ -636,13 +640,31 @@ fun LoginScreen(viewModel: MeetUpXViewModel, onBack: () -> Unit) {
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            Text(
-                text = "Forgot password? Contact platform help support.",
-                fontSize = 13.sp,
-                color = TextSecondary,
-                textAlign = TextAlign.Center,
+            TextButton(
+                onClick = {
+                    isLoading = true
+                    viewModel.sendPasswordReset(
+                        email = email,
+                        onSuccess = {
+                            errorMsg = "Password reset email sent."
+                            isLoading = false
+                        },
+                        onError = {
+                            errorMsg = it
+                            isLoading = false
+                        }
+                    )
+                },
+                enabled = !isLoading,
                 modifier = Modifier.fillMaxWidth()
-            )
+            ) {
+                Text(
+                    text = "Forgot password?",
+                    fontSize = 13.sp,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -729,7 +751,8 @@ fun RegisterScreen(viewModel: MeetUpXViewModel, onBack: () -> Unit) {
             AuthTextField(
                 value = email,
                 onValueChange = { email = it },
-                placeholderText = "Enter your email"
+                placeholderText = "Enter your email",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -762,7 +785,8 @@ fun RegisterScreen(viewModel: MeetUpXViewModel, onBack: () -> Unit) {
                 value = password,
                 onValueChange = { password = it },
                 placeholderText = "Enter your password",
-                visualTransformation = PasswordVisualTransformation()
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
             )
 
             errorMsg?.let {
@@ -830,7 +854,8 @@ fun AuthTextField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholderText: String,
-    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -863,6 +888,7 @@ fun AuthTextField(
             unfocusedContainerColor = Color.White,
         ),
         visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions,
         interactionSource = interactionSource
     )
 }

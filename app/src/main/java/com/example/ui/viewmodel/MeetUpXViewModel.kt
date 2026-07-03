@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.util.Patterns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.db.MeetUpXDatabase
@@ -154,6 +155,10 @@ class MeetUpXViewModel(application: Application) : AndroidViewModel(application)
                 onError("Please enter your email and password.")
                 return@launch
             }
+            if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+                onError("Please enter a valid email address.")
+                return@launch
+            }
             val result = repository.signIn(cleanEmail, password)
             if (result.isSuccess) {
                 onSuccess()
@@ -174,6 +179,10 @@ class MeetUpXViewModel(application: Application) : AndroidViewModel(application)
                 onError("Please fill in all fields.")
                 return@launch
             }
+            if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+                onError("Please enter a valid email address.")
+                return@launch
+            }
             if (password.length < 6) {
                 onError("Password must be at least 6 characters.")
                 return@launch
@@ -184,6 +193,27 @@ class MeetUpXViewModel(application: Application) : AndroidViewModel(application)
                 navigateTo("main")
             } else {
                 val error = result.exceptionOrNull()?.localizedMessage ?: "Registration failed."
+                onError(error)
+            }
+        }
+    }
+
+    fun sendPasswordReset(email: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            val cleanEmail = email.trim()
+            if (cleanEmail.isEmpty()) {
+                onError("Please enter your email first.")
+                return@launch
+            }
+            if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+                onError("Please enter a valid email address.")
+                return@launch
+            }
+            val result = repository.sendPasswordReset(cleanEmail)
+            if (result.isSuccess) {
+                onSuccess()
+            } else {
+                val error = result.exceptionOrNull()?.localizedMessage ?: "Could not send password reset email."
                 onError(error)
             }
         }

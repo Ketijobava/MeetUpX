@@ -8,6 +8,11 @@ import com.example.data.model.SavedEventEntity
 import com.example.data.model.UserProfileEntity
 import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.FirebaseDatabase
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,11 +40,10 @@ class MeetUpXRepository(private val db: MeetUpXDatabase) {
     private val _currentUserFlow = MutableStateFlow<UserProfileEntity?>(null)
     val currentUserFlow: StateFlow<UserProfileEntity?> = _currentUserFlow.asStateFlow()
 
-    private val firebaseAuth: FirebaseAuth? by lazy {
-        runCatching { FirebaseAuth.getInstance() }.getOrNull()
-    }
     private val firebaseDb: FirebaseDatabase? by lazy {
-        runCatching { FirebaseDatabase.getInstance() }.getOrNull()
+        runCatching { FirebaseDatabase.getInstance() }
+            .recoverCatching { FirebaseDatabase.getInstance(FIREBASE_DATABASE_URL) }
+            .getOrNull()
     }
 
     private val currentUserIdFlow = currentUserFlow
@@ -47,7 +51,11 @@ class MeetUpXRepository(private val db: MeetUpXDatabase) {
         .distinctUntilChanged()
 
     suspend fun loadCurrentUser() {
-        val user = firebaseAuth?.currentUser ?: return
+        val user = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
+        if (user == null) {
+            _currentUserFlow.value = null
+            return
+        }
         runCatching {
             val profile = loadProfile(user.uid, user.email.orEmpty())
             _currentUserFlow.value = profile
@@ -79,7 +87,7 @@ class MeetUpXRepository(private val db: MeetUpXDatabase) {
             notificationDao.insertNotification(
                 NotificationEntity(
                     id = "notif_welcome",
-                    title = "Welcome to MeetUpX! рџљЂ",
+                    title = "Welcome to MeetUpX!",
                     message = "Discover events using Tinder-style swipe cards. Swipe Right to Join, Left to Skip, and Up to Save!",
                     isRead = false
                 )
@@ -90,29 +98,23 @@ class MeetUpXRepository(private val db: MeetUpXDatabase) {
     }
 
     suspend fun signIn(email: String, password: String): Result<UserProfileEntity> {
-        val auth = firebaseAuth ?: return runCatching {
-            check(signInSimulated(email, password)) { "Firebase not available and local sign in failed." }
-            currentUserFlow.value ?: error("Local user profile was not created.")
-        }
-
         return runCatching {
-            val authResult = auth.signInWithEmailAndPassword(email.trim(), password).awaitTask()
+            val auth = FirebaseAuth.getInstance()
+            val cleanEmail = email.trim()
+            val authResult = auth.signInWithEmailAndPassword(cleanEmail, password).awaitTask()
             val user = authResult?.user ?: auth.currentUser ?: error("Failed to retrieve authenticated user.")
-            val profile = loadProfile(user.uid, user.email ?: email.trim())
-            _currentUserFlow.value = profile
-            userProfileDao.saveProfile(profile)
-            runCatching { syncRemoteEvents() }
-            runCatching { syncUserCollections(user.uid) }
+            val profile = loadProfile(user.uid, user.email ?: cleanEmail)
+            activateProfile(profile)
             notificationDao.insertNotification(
                 NotificationEntity(
                     id = UUID.randomUUID().toString(),
-                    title = "Secure Log In Success рџ”‘",
+                    title = "Secure Log In Success",
                     message = "Logged in successfully as ${profile.name}. Welcome back!",
                     isRead = false
                 )
             )
             profile
-        }
+        }.mapAuthError("Login failed.")
     }
 
     suspend fun register(
@@ -121,12 +123,8 @@ class MeetUpXRepository(private val db: MeetUpXDatabase) {
         university: String,
         password: String
     ): Result<UserProfileEntity> {
-        val auth = firebaseAuth ?: return runCatching {
-            check(registerSimulated(name, email, university)) { "Firebase not available and local registration failed." }
-            currentUserFlow.value ?: error("Local user profile was not created.")
-        }
-
         return runCatching {
+            val auth = FirebaseAuth.getInstance()
             val cleanEmail = email.trim()
             val authResult = auth.createUserWithEmailAndPassword(cleanEmail, password).awaitTask()
             val user = authResult?.user ?: auth.currentUser ?: error("Failed to retrieve registered user.")
@@ -147,80 +145,57 @@ class MeetUpXRepository(private val db: MeetUpXDatabase) {
                     ?.awaitTask()
             }
 
-            userProfileDao.saveProfile(profile)
-            _currentUserFlow.value = profile
+            activateProfile(profile)
             notificationDao.insertNotification(
                 NotificationEntity(
                     id = UUID.randomUUID().toString(),
-                    title = "Welcome Aboard, ${profile.name}! рџ‘‹",
+                    title = "Welcome Aboard, ${profile.name}!",
                     message = "Your profile is registered for ${profile.university}. Have fun exploring events!",
                     isRead = false
                 )
             )
             profile
-        }
+        }.mapAuthError("Registration failed.")
     }
 
-    suspend fun signInSimulated(email: String, password: String): Boolean {
-        if (email.isNotBlank() && password.length >= 6) {
-            val cleanName = email.substringBefore("@").replaceFirstChar { it.uppercase() }
-            val profile = UserProfileEntity(
-                id = DEFAULT_USER_ID,
-                name = cleanName,
-                email = email.trim(),
-                bio = "Co-founder of community events. Enthusiastic event seeker!",
-                university = "Tbilisi, Georgia",
-                profilePictureUrl = ""
-            )
-            userProfileDao.saveProfile(profile)
-            _currentUserFlow.value = profile
-
-            notificationDao.insertNotification(
-                NotificationEntity(
-                    id = UUID.randomUUID().toString(),
-                    title = "Secure Log In Success рџ”‘",
-                    message = "Logged in successfully as ${profile.name}. Welcome back!",
-                    isRead = false
-                )
-            )
-            return true
-        }
-        return false
+    suspend fun sendPasswordReset(email: String): Result<Unit> {
+        return runCatching {
+            FirebaseAuth.getInstance().sendPasswordResetEmail(email.trim()).awaitTask()
+            Unit
+        }.mapAuthError("Could not send password reset email.")
     }
 
-    suspend fun registerSimulated(name: String, email: String, university: String): Boolean {
-        if (name.isNotBlank() && email.isNotBlank() && university.isNotBlank()) {
-            val profile = UserProfileEntity(
-                id = DEFAULT_USER_ID,
-                name = name.trim(),
-                email = email.trim(),
-                bio = "Social event organizer. Let's make memories!",
-                university = university.trim(),
-                profilePictureUrl = ""
-            )
-            userProfileDao.saveProfile(profile)
-            _currentUserFlow.value = profile
-
-            notificationDao.insertNotification(
-                NotificationEntity(
-                    id = UUID.randomUUID().toString(),
-                    title = "Welcome Aboard, ${profile.name}! рџ‘‹",
-                    message = "Your profile is registered for ${profile.university}. Have fun exploring events!",
-                    isRead = false
-                )
-            )
-            return true
-        }
-        return false
+    private suspend fun activateProfile(profile: UserProfileEntity) {
+        _currentUserFlow.value = profile
+        userProfileDao.saveProfile(profile)
+        runCatching { syncRemoteEvents() }
+        runCatching { syncUserCollections(profile.id) }
     }
 
+    private fun <T> Result<T>.mapAuthError(defaultMessage: String): Result<T> {
+        return fold(
+            onSuccess = { Result.success(it) },
+            onFailure = { Result.failure(Exception(it.toFriendlyAuthMessage(defaultMessage), it)) }
+        )
+    }
+
+    private fun Throwable.toFriendlyAuthMessage(defaultMessage: String): String {
+        return when (this) {
+            is FirebaseAuthWeakPasswordException -> "Password must be at least $MIN_PASSWORD_LENGTH characters."
+            is FirebaseAuthUserCollisionException -> "An account already exists with this email."
+            is FirebaseAuthInvalidUserException -> "No account was found for this email."
+            is FirebaseAuthInvalidCredentialsException -> "Email or password is incorrect."
+            is FirebaseAuthException -> message ?: defaultMessage
+            else -> localizedMessage ?: defaultMessage
+        }
+    }
     fun logout() {
-        runCatching { firebaseAuth?.signOut() }
+        runCatching { FirebaseAuth.getInstance().signOut() }
         _currentUserFlow.value = null
     }
 
     suspend fun saveProfile(profile: UserProfileEntity) {
-        val uid = firebaseAuth?.currentUser?.uid ?: profile.id
+        val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull() ?: profile.id
         val profileToSave = profile.copy(id = uid)
         userProfileDao.saveProfile(profileToSave)
         _currentUserFlow.value = profileToSave
@@ -267,7 +242,7 @@ class MeetUpXRepository(private val db: MeetUpXDatabase) {
         notificationDao.insertNotification(
             NotificationEntity(
                 id = UUID.randomUUID().toString(),
-                title = "Event Published! рџ“ў",
+                title = "Event Published!",
                 message = "Your event '$title' has been published successfully. People can swipe to discover it now!",
                 isRead = false
             )
@@ -308,7 +283,7 @@ class MeetUpXRepository(private val db: MeetUpXDatabase) {
             notificationDao.insertNotification(
                 NotificationEntity(
                     id = UUID.randomUUID().toString(),
-                    title = "Joined: ${it.title} рџЋ‰",
+                    title = "Joined: ${it.title}",
                     message = "You swiped right and joined! Your digital QR ticket was successfully created.",
                     isRead = false
                 )
@@ -358,7 +333,7 @@ class MeetUpXRepository(private val db: MeetUpXDatabase) {
             notificationDao.insertNotification(
                 NotificationEntity(
                     id = UUID.randomUUID().toString(),
-                    title = "Saved: ${it.title} в­ђ",
+                    title = "Saved: ${it.title}",
                     message = "Event successfully saved to your bookmarks. View it anytime in 'My Events'!",
                     isRead = false
                 )
@@ -492,5 +467,7 @@ class MeetUpXRepository(private val db: MeetUpXDatabase) {
 
     private companion object {
         const val DEFAULT_USER_ID = "user_default_id"
+        const val FIREBASE_DATABASE_URL = "https://meetupx-32dd2-default-rtdb.firebaseio.com"
+        const val MIN_PASSWORD_LENGTH = 6
     }
 }
